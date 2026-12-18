@@ -293,9 +293,12 @@ function scheduleMidOrderChange(): void {
   if (orderChangeTimer !== null) {
     window.clearTimeout(orderChangeTimer);
   }
+  if (!currentOrder || currentOrder.getCustomer().isVip()) return;
+
   const delayMs = 4000 + Math.random() * 3000;
   orderChangeTimer = window.setTimeout(() => {
     if (screen !== "GAME" || !currentOrder || orderChangedOnce) return;
+    if (currentOrder.getCustomer().isVip()) return;
     orderChangedOnce = true;
 
     let newOrder = Order.createRandomOrder(customerCounter);
