@@ -301,6 +301,7 @@ function scheduleMidOrderChange(): void {
     window.clearTimeout(orderChangeTimer);
   }
   if (!currentOrder || currentOrder.getCustomer().isVip()) return;
+  if (Math.random() > 0.35) return;
 
   const delayMs = 4000 + Math.random() * 3000;
   orderChangeTimer = window.setTimeout(() => {
