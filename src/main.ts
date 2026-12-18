@@ -38,12 +38,33 @@ app.innerHTML = `
   <div id="menu-overlay" class="overlay">
     <div class="menu-title">PIZZA RESTAURANT SIMULATION</div>
     <div class="menu-badge">Holiday Special Edition • Bake fast, serve fresh, spread joy!</div>
+    <div style="margin: 10px 0 6px 0; display: flex; flex-direction: column; align-items: center; gap: 6px;">
+      <input
+        id="menu-username-input"
+        type="text"
+        maxlength="20"
+        placeholder="Enter your username"
+        class="interactive"
+        style="width: 240px; padding: 10px 14px; border-radius: 10px; border: 2px solid #ffd54f; font-size: 15px; text-align: center; outline: none; background: #fffdf9; color: #261c18;"
+      />
+      <div id="menu-username-error" style="color: #ff8a80; font-size: 13px; font-weight: bold; min-height: 16px;"></div>
+    </div>
     <button id="btn-start" class="menu-btn btn-start interactive">START GAME</button>
     <button id="btn-how" class="menu-btn btn-how interactive">HOW TO PLAY</button>
+    <button id="btn-menu-leaderboard" class="menu-btn interactive" style="margin-top: 8px; background: #b9730a; color: #fff;">🏆 LEADERBOARD</button>
+  </div>
+
+  <div id="menu-lb-modal" class="overlay hidden" style="background: rgba(0,0,0,0.6);">
+    <div class="result-card interactive" style="max-width: 440px; width: 90%;">
+      <div style="font-size: 22px; font-weight: bold; margin-bottom: 10px;">🏆 Top 10 Leaderboard</div>
+      <div id="menu-leaderboard-list" style="max-height: 260px; overflow-y: auto; background: rgba(0,0,0,0.06); border-radius: 8px; padding: 10px; text-align: left; font-size: 14px; width: 100%;"></div>
+      <button id="btn-close-menu-lb" style="margin-top: 14px; padding: 8px 20px; border-radius: 8px; border: none; background: #9b2020; color: #fff; font-weight: bold; cursor: pointer;">Close</button>
+    </div>
   </div>
 
   <div id="game-overlay" class="overlay hidden">
     <div id="hud-bar">
+      <span id="hud-player">PLAYER: Chef</span>
       <span id="hud-day">DAY 1 / 5</span>
       <span id="hud-customer">CUSTOMER 1 / ${MAX_CUSTOMERS_PER_DAY}</span>
       <span id="hud-score">SCORE: 0</span>
@@ -82,13 +103,9 @@ app.innerHTML = `
       <pre id="result-report" class="hidden"></pre>
 
       <div id="leaderboard-section" class="hidden" style="margin-top: 12px; width: 100%; max-width: 420px;">
-        <div id="score-submit-row" style="display: flex; gap: 8px; margin-bottom: 10px;">
-          <input id="player-name-input" type="text" maxlength="20" placeholder="Enter your name" style="flex: 1; padding: 8px; border-radius: 6px; border: 1px solid #ccc;" />
-          <button id="btn-save-score" style="padding: 8px 14px; border-radius: 6px; border: none; background: #2a9d4e; color: #fff; font-weight: bold; cursor: pointer;">Save Score</button>
-        </div>
-        <div id="save-status" style="font-size: 13px; margin-bottom: 8px;"></div>
+        <div id="save-status" style="font-size: 13px; margin-bottom: 8px; font-weight: bold;"></div>
         <div style="font-weight: bold; margin-bottom: 6px; text-align: left;">🏆 Top 10 Leaderboard</div>
-        <div id="leaderboard-list" style="max-height: 150px; overflow-y: auto; background: rgba(0,0,0,0.06); border-radius: 8px; padding: 8px; text-align: left; font-size: 13px;"></div>
+        <div id="leaderboard-list" style="max-height: 160px; overflow-y: auto; background: rgba(0,0,0,0.06); border-radius: 8px; padding: 8px; text-align: left; font-size: 13px;"></div>
       </div>
 
       <button id="btn-result-next" style="margin-top: 12px;">Next Customer</button>
@@ -100,9 +117,14 @@ const canvas = document.querySelector<HTMLCanvasElement>("#game-canvas")!;
 const ctx = canvas.getContext("2d")!;
 
 const menuOverlay = document.querySelector<HTMLDivElement>("#menu-overlay")!;
+const menuUsernameInput = document.querySelector<HTMLInputElement>("#menu-username-input")!;
+const menuUsernameError = document.querySelector<HTMLDivElement>("#menu-username-error")!;
+const menuLbModal = document.querySelector<HTMLDivElement>("#menu-lb-modal")!;
+const menuLeaderboardList = document.querySelector<HTMLDivElement>("#menu-leaderboard-list")!;
 const gameOverlay = document.querySelector<HTMLDivElement>("#game-overlay")!;
 const resultOverlay = document.querySelector<HTMLDivElement>("#result-overlay")!;
 
+const hudPlayer = document.querySelector<HTMLSpanElement>("#hud-player")!;
 const hudDay = document.querySelector<HTMLSpanElement>("#hud-day")!;
 const hudCustomer = document.querySelector<HTMLSpanElement>("#hud-customer")!;
 const hudScore = document.querySelector<HTMLSpanElement>("#hud-score")!;
@@ -124,8 +146,6 @@ const resultReport = document.querySelector<HTMLPreElement>("#result-report")!;
 const btnResultNext = document.querySelector<HTMLButtonElement>("#btn-result-next")!;
 
 const leaderboardSection = document.querySelector<HTMLDivElement>("#leaderboard-section")!;
-const playerNameInput = document.querySelector<HTMLInputElement>("#player-name-input")!;
-const btnSaveScore = document.querySelector<HTMLButtonElement>("#btn-save-score")!;
 const saveStatus = document.querySelector<HTMLDivElement>("#save-status")!;
 const leaderboardList = document.querySelector<HTMLDivElement>("#leaderboard-list")!;
 
@@ -134,6 +154,9 @@ const oven = new Oven();
 let currentPizza = new Pizza();
 let currentOrder: Order | null = null;
 let selectedIngredient: Ingredient = Ingredient.TOMATO_SAUCE;
+
+let currentUsername = localStorage.getItem("pizza_username") ?? "";
+menuUsernameInput.value = currentUsername;
 
 let screen: ScreenState = "MENU";
 let customerCounter = 0;
@@ -146,7 +169,6 @@ let catTailRight = true;
 let bellRinging = false;
 let orderHidden = false;
 let hoverPoint: { x: number; y: number } | null = null;
-let scoreSavedThisRun = false;
 
 let hideTimer: number | null = null;
 let bellTimer: number | null = null;
@@ -160,17 +182,17 @@ function playSound(fileName: string): void {
   });
 }
 
-async function refreshLeaderboard(): Promise<void> {
-  leaderboardList.textContent = "Loading...";
+async function renderLeaderboardInto(targetEl: HTMLDivElement): Promise<void> {
+  targetEl.textContent = "Loading...";
   const entries: LeaderboardEntry[] = await fetchTopScores(10);
   if (entries.length === 0) {
-    leaderboardList.textContent = "No scores yet. Be the first!";
+    targetEl.textContent = "No scores yet. Be the first!";
     return;
   }
-  leaderboardList.innerHTML = entries
+  targetEl.innerHTML = entries
     .map(
       (entry, index) =>
-        `<div style="display:flex; justify-content:space-between; padding:3px 0; border-bottom:1px solid rgba(0,0,0,0.08);">
+        `<div style="display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px solid rgba(0,0,0,0.08);">
           <span><strong>#${index + 1}</strong> ${entry.player_name}</span>
           <span><strong>${entry.score}</strong> pts (${entry.correct_orders}✓ / ${entry.wrong_orders}✗)</span>
         </div>`
@@ -215,13 +237,21 @@ function setScreen(next: ScreenState): void {
 }
 
 function startNewGame(): void {
+  const entered = menuUsernameInput.value.trim();
+  if (!entered) {
+    menuUsernameError.textContent = "Please enter a username first!";
+    menuUsernameInput.focus();
+    return;
+  }
+  menuUsernameError.textContent = "";
+  currentUsername = entered;
+  localStorage.setItem("pizza_username", currentUsername);
+
   scoreManager.reset();
   customerCounter = 0;
   remainingSeconds = DAY_DURATION_SECONDS;
   shiftFinished = false;
-  scoreSavedThisRun = false;
   saveStatus.textContent = "";
-  btnSaveScore.disabled = false;
   oven.removePizza();
   startNextCustomer();
   setScreen("GAME");
@@ -265,6 +295,7 @@ function updateOvenButtons(): void {
 }
 
 function updateHudAndOrder(): void {
+  hudPlayer.textContent = `PLAYER: ${currentUsername || "Chef"}`;
   hudDay.textContent = `DAY ${scoreManager.getCurrentDay()} / ${ScoreManager.MAX_DAYS}`;
   hudCustomer.textContent = `CUSTOMER ${customerCounter} / ${MAX_CUSTOMERS_PER_DAY}`;
   hudScore.textContent = `SCORE: ${scoreManager.getScore()}`;
@@ -290,6 +321,20 @@ function updateHudAndOrder(): void {
   patienceText.textContent = `Patience: ${pct}%`;
 
   orderText.textContent = orderHidden ? "" : currentOrder.getOrderSummary();
+}
+
+async function autoSaveAndLoadLeaderboard(): Promise<void> {
+  saveStatus.textContent = `Saving score for ${currentUsername}...`;
+  const ok = await submitScore({
+    player_name: currentUsername,
+    score: scoreManager.getScore(),
+    correct_orders: scoreManager.getCorrectCount(),
+    wrong_orders: scoreManager.getWrongCount(),
+  });
+  saveStatus.textContent = ok
+    ? `Saved as ${currentUsername}!`
+    : "Could not save score.";
+  await renderLeaderboardInto(leaderboardList);
 }
 
 function finishRound(title: string): void {
@@ -328,7 +373,7 @@ function finishRound(title: string): void {
       resultReport.textContent = scoreManager.getFiveDayReportText();
       resultReport.classList.remove("hidden");
       leaderboardSection.classList.remove("hidden");
-      void refreshLeaderboard();
+      void autoSaveAndLoadLeaderboard();
     }
   } else {
     shiftFinished = false;
@@ -380,6 +425,15 @@ document.querySelector("#btn-how")!.addEventListener("click", () => {
   );
 });
 
+document.querySelector("#btn-menu-leaderboard")!.addEventListener("click", () => {
+  menuLbModal.classList.remove("hidden");
+  void renderLeaderboardInto(menuLeaderboardList);
+});
+
+document.querySelector("#btn-close-menu-lb")!.addEventListener("click", () => {
+  menuLbModal.classList.add("hidden");
+});
+
 document.querySelector("#btn-undo")!.addEventListener("click", () => {
   currentPizza.removeLastIngredient();
 });
@@ -420,34 +474,9 @@ btnServe.addEventListener("click", () => {
   finishRound(ok ? "Great Job! Order Correct!" : "Oops! Wrong Order!");
 });
 
-btnSaveScore.addEventListener("click", async () => {
-  if (scoreSavedThisRun) return;
-  const name = playerNameInput.value.trim();
-  if (!name) {
-    saveStatus.textContent = "Please enter your name.";
-    return;
-  }
-  btnSaveScore.disabled = true;
-  saveStatus.textContent = "Saving...";
-  const ok = await submitScore({
-    player_name: name,
-    score: scoreManager.getScore(),
-    correct_orders: scoreManager.getCorrectCount(),
-    wrong_orders: scoreManager.getWrongCount(),
-  });
-  if (ok) {
-    scoreSavedThisRun = true;
-    saveStatus.textContent = "Score saved!";
-    await refreshLeaderboard();
-  } else {
-    btnSaveScore.disabled = false;
-    saveStatus.textContent = "Could not save score. Check console.";
-  }
-});
-
 btnResultNext.addEventListener("click", () => {
   if (shiftFinished) {
-    startNewGame();
+    setScreen("MENU");
   } else {
     startNextCustomer();
     setScreen("GAME");
