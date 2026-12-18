@@ -20,7 +20,7 @@ type ScreenState = "MENU" | "GAME" | "RESULT";
 
 const WIDTH = 1240;
 const HEIGHT = 700;
-const MAX_CUSTOMERS_PER_DAY = 3;
+const MAX_CUSTOMERS_PER_DAY = 5;
 const DAY_DURATION_SECONDS = 120;
 
 const PIZZA_CENTER_X = 410;
@@ -65,7 +65,7 @@ app.innerHTML = `
   <div id="game-overlay" class="overlay hidden">
     <div id="hud-bar">
       <span id="hud-player">PLAYER: Chef</span>
-      <span id="hud-day">DAY 1 / 5</span>
+      <span id="hud-day">DAY 1 / ${ScoreManager.MAX_DAYS}</span>
       <span id="hud-customer">CUSTOMER 1 / ${MAX_CUSTOMERS_PER_DAY}</span>
       <span id="hud-score">SCORE: 0</span>
       <span id="hud-time">TIME: 02:00</span>
@@ -168,9 +168,12 @@ let catTailOffset = 0;
 let catTailRight = true;
 let bellRinging = false;
 let orderHidden = false;
+let orderChangedOnce = false;
+let lastCustomerWasVip = false;
 let hoverPoint: { x: number; y: number } | null = null;
 
 let hideTimer: number | null = null;
+let orderChangeTimer: number | null = null;
 let bellTimer: number | null = null;
 let catHappyTimer: number | null = null;
 
@@ -249,6 +252,7 @@ function startNewGame(): void {
 
   scoreManager.reset();
   customerCounter = 0;
+  lastCustomerWasVip = false;
   remainingSeconds = DAY_DURATION_SECONDS;
   shiftFinished = false;
   saveStatus.textContent = "";
@@ -261,12 +265,52 @@ function startNextCustomer(): void {
   customerCounter++;
   currentPizza = new Pizza();
   oven.removePizza();
-  currentOrder = Order.createRandomOrder(customerCounter);
-  playSound(currentOrder.getCustomer().isVip() ? "santa_ho.wav" : "customer_talk.wav");
+
+  let nextOrder = Order.createRandomOrder(customerCounter);
+  let tries = 0;
+  while (lastCustomerWasVip && nextOrder.getCustomer().isVip() && tries < 6) {
+    nextOrder = Order.createRandomOrder(customerCounter);
+    tries++;
+  }
+  currentOrder = nextOrder;
+  lastCustomerWasVip = currentOrder.getCustomer().isVip();
+
+  orderChangedOnce = false;
+  if (orderChangeTimer !== null) {
+    window.clearTimeout(orderChangeTimer);
+    orderChangeTimer = null;
+  }
+
+  playSound(lastCustomerWasVip ? "santa_ho.wav" : "customer_talk.wav");
   orderHidden = false;
   scheduleOrderHide(5000);
+  scheduleMidOrderChange();
   updateOvenButtons();
   updateHudAndOrder();
+}
+
+function scheduleMidOrderChange(): void {
+  if (orderChangeTimer !== null) {
+    window.clearTimeout(orderChangeTimer);
+  }
+  const delayMs = 10000 + Math.random() * 8000;
+  orderChangeTimer = window.setTimeout(() => {
+    if (screen !== "GAME" || !currentOrder || orderChangedOnce) return;
+    orderChangedOnce = true;
+
+    const newOrder = Order.createRandomOrder(customerCounter);
+    if (!newOrder.getCustomer().isVip()) {
+      currentOrder = newOrder;
+    } else if (lastCustomerWasVip) {
+      return;
+    }
+
+    orderHidden = false;
+    playSound("customer_talk.wav");
+    customerNameTag.textContent = `${currentOrder.getCustomer().getName()} (Changed order!)`;
+    orderText.textContent = currentOrder.getOrderSummary();
+    scheduleOrderHide(5000);
+  }, delayMs);
 }
 
 function scheduleOrderHide(delayMs: number): void {
@@ -313,7 +357,9 @@ function updateHudAndOrder(): void {
 
   const customer = currentOrder.getCustomer();
   const pct = customer.getPatiencePercentage();
-  customerNameTag.textContent = customer.getName();
+  customerNameTag.textContent = orderChangedOnce
+    ? `${customer.getName()} (Changed order!)`
+    : customer.getName();
   customerNameTag.style.color = customer.isVip() ? "#b9730a" : "#9b2020";
 
   patienceFill.style.width = `${pct}%`;
@@ -342,6 +388,10 @@ function finishRound(title: string): void {
     window.clearTimeout(hideTimer);
     hideTimer = null;
   }
+  if (orderChangeTimer !== null) {
+    window.clearTimeout(orderChangeTimer);
+    orderChangeTimer = null;
+  }
   const score = scoreManager.getScore();
   resultScore.textContent = `Total Score: ${score}`;
   resultCorrect.textContent = `Correct Orders: ${scoreManager.getCorrectCount()}`;
@@ -368,7 +418,7 @@ function finishRound(title: string): void {
       leaderboardSection.classList.add("hidden");
     } else {
       shiftFinished = true;
-      resultTitle.textContent = "5-Day Shift Complete!";
+      resultTitle.textContent = "3-Day Shift Complete!";
       btnResultNext.textContent = "Play Again";
       resultReport.textContent = scoreManager.getFiveDayReportText();
       resultReport.classList.remove("hidden");
