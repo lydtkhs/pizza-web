@@ -177,9 +177,16 @@ let orderChangeTimer: number | null = null;
 let bellTimer: number | null = null;
 let catHappyTimer: number | null = null;
 
+let activeAudio: HTMLAudioElement | null = null;
+
 function playSound(fileName: string): void {
+  if (activeAudio) {
+    activeAudio.pause();
+    activeAudio.currentTime = 0;
+  }
   const audio = new Audio(`/sounds/${fileName}`);
   audio.volume = 0.7;
+  activeAudio = audio;
   audio.play().catch((err) => {
     console.warn("Ses çalınamadı:", fileName, err);
   });
