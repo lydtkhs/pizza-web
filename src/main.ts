@@ -1,0 +1,652 @@
+import "./style.css";
+import { ALL_INGREDIENTS, INGREDIENT_INFO, Ingredient } from "./model/Ingredient";
+import { Order } from "./model/Order";
+import { Oven } from "./model/Oven";
+import { Pizza } from "./model/Pizza";
+import { ScoreManager } from "./manager/ScoreManager";
+import { type LeaderboardEntry, fetchTopScores, submitScore } from "./manager/LeaderboardService";
+import { drawChristmasTree, drawGiftBox, drawRoundRect, drawStringLights } from "./ui/drawUtils";
+import {
+  PIZZA_RADIUS,
+  TOPPING_LIMIT_RADIUS,
+  drawFullPizza,
+  drawOvenSection,
+  drawPizzaPan,
+  drawSingleTopping,
+} from "./ui/pizzaRenderer";
+import { drawCat, drawCounterBell, drawCustomer, drawWallPainting } from "./ui/sceneRenderer";
+
+type ScreenState = "MENU" | "GAME" | "RESULT";
+
+const WIDTH = 1240;
+const HEIGHT = 700;
+const MAX_CUSTOMERS_PER_DAY = 3;
+const DAY_DURATION_SECONDS = 120;
+
+const PIZZA_CENTER_X = 410;
+const PIZZA_CENTER_Y = 425;
+const BELL_X = 104;
+const BELL_Y = 298;
+const BELL_RADIUS = 24;
+const CAT_X = 685;
+const CAT_Y = 225;
+
+const app = document.querySelector<HTMLDivElement>("#app")!;
+app.innerHTML = `
+  <canvas id="game-canvas" width="${WIDTH}" height="${HEIGHT}"></canvas>
+
+  <div id="menu-overlay" class="overlay">
+    <div class="menu-title">PIZZA RESTAURANT SIMULATION</div>
+    <div class="menu-badge">Holiday Special Edition • Bake fast, serve fresh, spread joy!</div>
+    <button id="btn-start" class="menu-btn btn-start interactive">START GAME</button>
+    <button id="btn-how" class="menu-btn btn-how interactive">HOW TO PLAY</button>
+  </div>
+
+  <div id="game-overlay" class="overlay hidden">
+    <div id="hud-bar">
+      <span id="hud-day">DAY 1 / 5</span>
+      <span id="hud-customer">CUSTOMER 1 / ${MAX_CUSTOMERS_PER_DAY}</span>
+      <span id="hud-score">SCORE: 0</span>
+      <span id="hud-time">TIME: 02:00</span>
+    </div>
+
+    <div id="customer-name-tag">Waiting for a customer...</div>
+    <div id="patience-wrap">
+      <div id="patience-fill"></div>
+      <div id="patience-text">0%</div>
+    </div>
+    <div id="order-text"></div>
+
+    <div id="pizza-actions">
+      <button id="btn-undo" class="action-btn interactive">Undo Last Ing</button>
+      <button id="btn-feed-cat" class="action-btn interactive">Feed Cat</button>
+      <button id="btn-send-oven" class="action-btn interactive">Send to Oven -&gt;</button>
+    </div>
+    <div id="ingredient-tray" class="interactive"></div>
+
+    <div id="oven-actions">
+      <button id="btn-toggle-bake" class="oven-btn interactive" disabled>Start Baking</button>
+      <button id="btn-serve" class="oven-btn interactive" disabled>SERVE PIZZA TO CUSTOMER</button>
+    </div>
+  </div>
+
+  <div id="result-overlay" class="overlay hidden">
+    <div class="result-card interactive">
+      <div id="result-title">Order Complete!</div>
+      <div id="result-rank">★ Kitchen Trainee ★</div>
+      <div class="stats-box">
+        <div id="result-score">Total Score: 0</div>
+        <div id="result-correct" class="stat-correct">Correct Orders: 0</div>
+        <div id="result-wrong" class="stat-wrong">Incorrect / Missed Orders: 0</div>
+      </div>
+      <pre id="result-report" class="hidden"></pre>
+
+      <div id="leaderboard-section" class="hidden" style="margin-top: 12px; width: 100%; max-width: 420px;">
+        <div id="score-submit-row" style="display: flex; gap: 8px; margin-bottom: 10px;">
+          <input id="player-name-input" type="text" maxlength="20" placeholder="Enter your name" style="flex: 1; padding: 8px; border-radius: 6px; border: 1px solid #ccc;" />
+          <button id="btn-save-score" style="padding: 8px 14px; border-radius: 6px; border: none; background: #2a9d4e; color: #fff; font-weight: bold; cursor: pointer;">Save Score</button>
+        </div>
+        <div id="save-status" style="font-size: 13px; margin-bottom: 8px;"></div>
+        <div style="font-weight: bold; margin-bottom: 6px; text-align: left;">🏆 Top 10 Leaderboard</div>
+        <div id="leaderboard-list" style="max-height: 150px; overflow-y: auto; background: rgba(0,0,0,0.06); border-radius: 8px; padding: 8px; text-align: left; font-size: 13px;"></div>
+      </div>
+
+      <button id="btn-result-next" style="margin-top: 12px;">Next Customer</button>
+    </div>
+  </div>
+`;
+
+const canvas = document.querySelector<HTMLCanvasElement>("#game-canvas")!;
+const ctx = canvas.getContext("2d")!;
+
+const menuOverlay = document.querySelector<HTMLDivElement>("#menu-overlay")!;
+const gameOverlay = document.querySelector<HTMLDivElement>("#game-overlay")!;
+const resultOverlay = document.querySelector<HTMLDivElement>("#result-overlay")!;
+
+const hudDay = document.querySelector<HTMLSpanElement>("#hud-day")!;
+const hudCustomer = document.querySelector<HTMLSpanElement>("#hud-customer")!;
+const hudScore = document.querySelector<HTMLSpanElement>("#hud-score")!;
+const hudTime = document.querySelector<HTMLSpanElement>("#hud-time")!;
+const customerNameTag = document.querySelector<HTMLDivElement>("#customer-name-tag")!;
+const patienceFill = document.querySelector<HTMLDivElement>("#patience-fill")!;
+const patienceText = document.querySelector<HTMLDivElement>("#patience-text")!;
+const orderText = document.querySelector<HTMLDivElement>("#order-text")!;
+const ingredientTray = document.querySelector<HTMLDivElement>("#ingredient-tray")!;
+
+const btnToggleBake = document.querySelector<HTMLButtonElement>("#btn-toggle-bake")!;
+const btnServe = document.querySelector<HTMLButtonElement>("#btn-serve")!;
+const resultTitle = document.querySelector<HTMLDivElement>("#result-title")!;
+const resultRank = document.querySelector<HTMLDivElement>("#result-rank")!;
+const resultScore = document.querySelector<HTMLDivElement>("#result-score")!;
+const resultCorrect = document.querySelector<HTMLDivElement>("#result-correct")!;
+const resultWrong = document.querySelector<HTMLDivElement>("#result-wrong")!;
+const resultReport = document.querySelector<HTMLPreElement>("#result-report")!;
+const btnResultNext = document.querySelector<HTMLButtonElement>("#btn-result-next")!;
+
+const leaderboardSection = document.querySelector<HTMLDivElement>("#leaderboard-section")!;
+const playerNameInput = document.querySelector<HTMLInputElement>("#player-name-input")!;
+const btnSaveScore = document.querySelector<HTMLButtonElement>("#btn-save-score")!;
+const saveStatus = document.querySelector<HTMLDivElement>("#save-status")!;
+const leaderboardList = document.querySelector<HTMLDivElement>("#leaderboard-list")!;
+
+const scoreManager = new ScoreManager();
+const oven = new Oven();
+let currentPizza = new Pizza();
+let currentOrder: Order | null = null;
+let selectedIngredient: Ingredient = Ingredient.TOMATO_SAUCE;
+
+let screen: ScreenState = "MENU";
+let customerCounter = 0;
+let remainingSeconds = DAY_DURATION_SECONDS;
+let shiftFinished = false;
+let lightsPhase = false;
+let catHappy = false;
+let catTailOffset = 0;
+let catTailRight = true;
+let bellRinging = false;
+let orderHidden = false;
+let hoverPoint: { x: number; y: number } | null = null;
+let scoreSavedThisRun = false;
+
+let hideTimer: number | null = null;
+let bellTimer: number | null = null;
+let catHappyTimer: number | null = null;
+
+function playSound(fileName: string): void {
+  const audio = new Audio(`/sounds/${fileName}`);
+  audio.volume = 0.7;
+  audio.play().catch((err) => {
+    console.warn("Ses çalınamadı:", fileName, err);
+  });
+}
+
+async function refreshLeaderboard(): Promise<void> {
+  leaderboardList.textContent = "Loading...";
+  const entries: LeaderboardEntry[] = await fetchTopScores(10);
+  if (entries.length === 0) {
+    leaderboardList.textContent = "No scores yet. Be the first!";
+    return;
+  }
+  leaderboardList.innerHTML = entries
+    .map(
+      (entry, index) =>
+        `<div style="display:flex; justify-content:space-between; padding:3px 0; border-bottom:1px solid rgba(0,0,0,0.08);">
+          <span><strong>#${index + 1}</strong> ${entry.player_name}</span>
+          <span><strong>${entry.score}</strong> pts (${entry.correct_orders}✓ / ${entry.wrong_orders}✗)</span>
+        </div>`
+    )
+    .join("");
+}
+
+const snowflakes = Array.from({ length: 65 }, () => ({
+  x: Math.random() * WIDTH,
+  y: Math.random() * HEIGHT,
+  speed: 1 + Math.random() * 2.2,
+  size: 2 + Math.random() * 2.5,
+}));
+
+const ingredientButtons = new Map<Ingredient, HTMLButtonElement>();
+for (const ing of ALL_INGREDIENTS) {
+  const info = INGREDIENT_INFO[ing];
+  const btn = document.createElement("button");
+  btn.className = "ing-btn";
+  btn.textContent = info.displayName;
+  btn.style.backgroundColor = info.baseColor;
+  btn.addEventListener("click", () => {
+    selectedIngredient = ing;
+    updateSelectedIngredientUI();
+  });
+  ingredientButtons.set(ing, btn);
+  ingredientTray.appendChild(btn);
+}
+updateSelectedIngredientUI();
+
+function updateSelectedIngredientUI(): void {
+  for (const [ing, btn] of ingredientButtons.entries()) {
+    btn.classList.toggle("selected", ing === selectedIngredient);
+  }
+}
+
+function setScreen(next: ScreenState): void {
+  screen = next;
+  menuOverlay.classList.toggle("hidden", screen !== "MENU");
+  gameOverlay.classList.toggle("hidden", screen !== "GAME");
+  resultOverlay.classList.toggle("hidden", screen !== "RESULT");
+}
+
+function startNewGame(): void {
+  scoreManager.reset();
+  customerCounter = 0;
+  remainingSeconds = DAY_DURATION_SECONDS;
+  shiftFinished = false;
+  scoreSavedThisRun = false;
+  saveStatus.textContent = "";
+  btnSaveScore.disabled = false;
+  oven.removePizza();
+  startNextCustomer();
+  setScreen("GAME");
+}
+
+function startNextCustomer(): void {
+  customerCounter++;
+  currentPizza = new Pizza();
+  oven.removePizza();
+  currentOrder = Order.createRandomOrder(customerCounter);
+  playSound(currentOrder.getCustomer().isVip() ? "santa_ho.wav" : "customer_talk.wav");
+  orderHidden = false;
+  scheduleOrderHide(5000);
+  updateOvenButtons();
+  updateHudAndOrder();
+}
+
+function scheduleOrderHide(delayMs: number): void {
+  if (hideTimer !== null) {
+    window.clearTimeout(hideTimer);
+  }
+  hideTimer = window.setTimeout(() => {
+    if (screen === "GAME" && currentOrder) {
+      orderHidden = true;
+      orderText.textContent = "";
+    }
+  }, delayMs);
+}
+
+function updateOvenButtons(): void {
+  const hasPizza = oven.hasPizza();
+  btnToggleBake.disabled = !hasPizza;
+  btnServe.disabled = !hasPizza;
+  if (!hasPizza) {
+    btnToggleBake.textContent = "Start Baking";
+  } else if (oven.isBaking()) {
+    btnToggleBake.textContent = "Stop Baking";
+  } else {
+    btnToggleBake.textContent = "Resume Baking";
+  }
+}
+
+function updateHudAndOrder(): void {
+  hudDay.textContent = `DAY ${scoreManager.getCurrentDay()} / ${ScoreManager.MAX_DAYS}`;
+  hudCustomer.textContent = `CUSTOMER ${customerCounter} / ${MAX_CUSTOMERS_PER_DAY}`;
+  hudScore.textContent = `SCORE: ${scoreManager.getScore()}`;
+  const mins = Math.floor(remainingSeconds / 60);
+  const secs = Math.floor(remainingSeconds % 60);
+  hudTime.textContent = `TIME: ${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+
+  if (!currentOrder) {
+    customerNameTag.textContent = "Waiting for a customer...";
+    orderText.textContent = "";
+    patienceFill.style.width = "0%";
+    patienceText.textContent = "0%";
+    return;
+  }
+
+  const customer = currentOrder.getCustomer();
+  const pct = customer.getPatiencePercentage();
+  customerNameTag.textContent = customer.getName();
+  customerNameTag.style.color = customer.isVip() ? "#b9730a" : "#9b2020";
+
+  patienceFill.style.width = `${pct}%`;
+  patienceFill.style.backgroundColor = pct >= 60 ? "#2a9d4e" : pct >= 30 ? "#e07d19" : "#cd2634";
+  patienceText.textContent = `Patience: ${pct}%`;
+
+  orderText.textContent = orderHidden ? "" : currentOrder.getOrderSummary();
+}
+
+function finishRound(title: string): void {
+  if (hideTimer !== null) {
+    window.clearTimeout(hideTimer);
+    hideTimer = null;
+  }
+  const score = scoreManager.getScore();
+  resultScore.textContent = `Total Score: ${score}`;
+  resultCorrect.textContent = `Correct Orders: ${scoreManager.getCorrectCount()}`;
+  resultWrong.textContent = `Incorrect / Missed Orders: ${scoreManager.getWrongCount()}`;
+
+  if (score >= 400) {
+    resultRank.textContent = "★★★ Master Holiday Chef ★★★";
+  } else if (score >= 200) {
+    resultRank.textContent = "★★ Rising Pizza Maker ★★";
+  } else {
+    resultRank.textContent = "★ Kitchen Trainee ★";
+  }
+
+  if (customerCounter >= MAX_CUSTOMERS_PER_DAY) {
+    if (!scoreManager.isAllDaysCompleted()) {
+      shiftFinished = false;
+      const completedDay = scoreManager.getCurrentDay();
+      scoreManager.advanceDay();
+      customerCounter = 0;
+      remainingSeconds = DAY_DURATION_SECONDS;
+      resultTitle.textContent = `Day ${completedDay} Complete!`;
+      btnResultNext.textContent = `Start Day ${scoreManager.getCurrentDay()}`;
+      resultReport.classList.add("hidden");
+      leaderboardSection.classList.add("hidden");
+    } else {
+      shiftFinished = true;
+      resultTitle.textContent = "5-Day Shift Complete!";
+      btnResultNext.textContent = "Play Again";
+      resultReport.textContent = scoreManager.getFiveDayReportText();
+      resultReport.classList.remove("hidden");
+      leaderboardSection.classList.remove("hidden");
+      void refreshLeaderboard();
+    }
+  } else {
+    shiftFinished = false;
+    resultTitle.textContent = title;
+    btnResultNext.textContent = "Next Customer";
+    resultReport.classList.add("hidden");
+    leaderboardSection.classList.add("hidden");
+  }
+  setScreen("RESULT");
+}
+
+function feedCat(): void {
+  catHappy = true;
+  if (catHappyTimer !== null) {
+    window.clearTimeout(catHappyTimer);
+  }
+  catHappyTimer = window.setTimeout(() => {
+    catHappy = false;
+  }, 1800);
+  currentPizza.clear();
+  scoreManager.addFedToCat();
+}
+
+function ringBell(): void {
+  playSound("bell.wav");
+  bellRinging = true;
+  if (bellTimer !== null) {
+    window.clearTimeout(bellTimer);
+  }
+  bellTimer = window.setTimeout(() => {
+    bellRinging = false;
+  }, 550);
+
+  if (currentOrder && orderHidden) {
+    orderHidden = false;
+    scoreManager.applyPeekPenalty();
+    updateHudAndOrder();
+    scheduleOrderHide(3000);
+  }
+}
+
+document.querySelector("#btn-start")!.addEventListener("click", startNewGame);
+document.querySelector("#btn-how")!.addEventListener("click", () => {
+  window.alert(
+    "1. Select sauce, cheese, and toppings from the bottom tray.\n" +
+      "2. Left-click on the dough to place ingredients (Right-click to undo).\n" +
+      "3. Click 'Send to Oven ->' and bake until the needle hits the green IDEAL zone (5s - 9s).\n" +
+      "4. Click 'SERVE PIZZA TO CUSTOMER' before it burns!"
+  );
+});
+
+document.querySelector("#btn-undo")!.addEventListener("click", () => {
+  currentPizza.removeLastIngredient();
+});
+
+document.querySelector("#btn-feed-cat")!.addEventListener("click", feedCat);
+
+document.querySelector("#btn-send-oven")!.addEventListener("click", () => {
+  if (oven.insertPizza(currentPizza)) {
+    currentPizza = new Pizza();
+    updateOvenButtons();
+  }
+});
+
+btnToggleBake.addEventListener("click", () => {
+  if (!oven.hasPizza()) return;
+  oven.setBaking(!oven.isBaking());
+  updateOvenButtons();
+});
+
+btnServe.addEventListener("click", () => {
+  if (!oven.hasPizza() || !currentOrder) return;
+  const baked = oven.removePizza();
+  updateOvenButtons();
+  const ok = currentOrder.isOrderCorrect(baked);
+  const customer = currentOrder.getCustomer();
+  if (ok) {
+    scoreManager.addCorrectOrder(customer.getCurrentPatience(), customer.isVip());
+  } else {
+    scoreManager.addWrongOrder();
+  }
+  scoreManager.recordOrder(
+    currentOrder.getPizzaName(),
+    ok,
+    customer.getCurrentPatience(),
+    customer.isVip()
+  );
+  currentOrder = null;
+  finishRound(ok ? "Great Job! Order Correct!" : "Oops! Wrong Order!");
+});
+
+btnSaveScore.addEventListener("click", async () => {
+  if (scoreSavedThisRun) return;
+  const name = playerNameInput.value.trim();
+  if (!name) {
+    saveStatus.textContent = "Please enter your name.";
+    return;
+  }
+  btnSaveScore.disabled = true;
+  saveStatus.textContent = "Saving...";
+  const ok = await submitScore({
+    player_name: name,
+    score: scoreManager.getScore(),
+    correct_orders: scoreManager.getCorrectCount(),
+    wrong_orders: scoreManager.getWrongCount(),
+  });
+  if (ok) {
+    scoreSavedThisRun = true;
+    saveStatus.textContent = "Score saved!";
+    await refreshLeaderboard();
+  } else {
+    btnSaveScore.disabled = false;
+    saveStatus.textContent = "Could not save score. Check console.";
+  }
+});
+
+btnResultNext.addEventListener("click", () => {
+  if (shiftFinished) {
+    startNewGame();
+  } else {
+    startNextCustomer();
+    setScreen("GAME");
+  }
+});
+
+function getCanvasCoords(e: PointerEvent): { x: number; y: number } {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: ((e.clientX - rect.left) / rect.width) * WIDTH,
+    y: ((e.clientY - rect.top) / rect.height) * HEIGHT,
+  };
+}
+
+canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+canvas.addEventListener("pointermove", (e) => {
+  hoverPoint = getCanvasCoords(e);
+});
+canvas.addEventListener("pointerleave", () => {
+  hoverPoint = null;
+});
+canvas.addEventListener("pointerdown", (e) => {
+  if (screen !== "GAME") return;
+  const pt = getCanvasCoords(e);
+
+  if (e.button === 2) {
+    currentPizza.removeLastIngredient();
+    return;
+  }
+
+  if (Math.hypot(pt.x - BELL_X, pt.y - BELL_Y) <= BELL_RADIUS + 12) {
+    ringBell();
+    return;
+  }
+
+  if (Math.hypot(pt.x - CAT_X, pt.y - CAT_Y) <= 55) {
+    feedCat();
+    return;
+  }
+
+  const dx = pt.x - PIZZA_CENTER_X;
+  const dy = pt.y - PIZZA_CENTER_Y;
+  const dist = Math.hypot(dx, dy);
+  const info = INGREDIENT_INFO[selectedIngredient];
+
+  if (info.baseLayer && dist <= PIZZA_RADIUS - 15) {
+    currentPizza.addIngredient(selectedIngredient, Math.round(dx), Math.round(dy));
+  } else if (!info.baseLayer && dist <= TOPPING_LIMIT_RADIUS) {
+    currentPizza.addIngredient(selectedIngredient, Math.round(dx), Math.round(dy));
+  }
+});
+
+window.setInterval(() => {
+  lightsPhase = !lightsPhase;
+  catTailOffset = catTailRight ? 8 : -8;
+  catTailRight = !catTailRight;
+}, 500);
+
+window.setInterval(() => {
+  if (screen !== "GAME" || !currentOrder) return;
+  remainingSeconds = Math.max(0, remainingSeconds - 1);
+  currentOrder.getCustomer().decreasePatience(1);
+  updateHudAndOrder();
+
+  if (currentOrder.getCustomer().isPatienceExpired() || remainingSeconds <= 0) {
+    scoreManager.addMissedOrder();
+    scoreManager.recordOrder(
+      currentOrder.getPizzaName(),
+      false,
+      0,
+      currentOrder.getCustomer().isVip()
+    );
+    currentOrder = null;
+    finishRound("Customer Left! Time's Up!");
+  }
+}, 1000);
+
+let lastTime = performance.now();
+function loop(now: number): void {
+  const dt = Math.min(0.1, (now - lastTime) / 1000);
+  lastTime = now;
+
+  if (screen === "GAME" && oven.hasPizza() && oven.isBaking()) {
+    oven.update(dt);
+  }
+
+  for (const s of snowflakes) {
+    s.y += s.speed;
+    if (s.y > HEIGHT) {
+      s.y = -10;
+      s.x = Math.random() * WIDTH;
+    }
+  }
+
+  render();
+  requestAnimationFrame(loop);
+}
+
+function render(): void {
+  ctx.clearRect(0, 0, WIDTH, HEIGHT);
+
+  if (screen === "MENU") {
+    const grad = ctx.createLinearGradient(0, 0, 0, HEIGHT);
+    grad.addColorStop(0, "rgb(18, 48, 38)");
+    grad.addColorStop(1, "rgb(36, 82, 62)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+    ctx.fillStyle = "rgb(240, 248, 255)";
+    ctx.beginPath();
+    ctx.ellipse(WIDTH / 2, HEIGHT - 5, WIDTH / 2 + 60, 70, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = "rgba(255, 255, 255, 0.65)";
+    for (const s of snowflakes) {
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    drawStringLights(ctx, WIDTH, lightsPhase);
+    drawChristmasTree(ctx, 165, HEIGHT - 42, 1.35);
+    drawGiftBox(ctx, WIDTH - 210, HEIGHT - 99, 62, 54, "rgb(198, 40, 40)", "rgb(255, 215, 64)");
+    drawGiftBox(ctx, WIDTH - 136, HEIGHT - 85, 48, 40, "rgb(34, 130, 68)", "rgb(235, 65, 65)");
+    return;
+  }
+
+  ctx.fillStyle = "rgb(248, 242, 232)";
+  ctx.fillRect(0, 0, WIDTH, 280);
+
+  const counterGrad = ctx.createLinearGradient(0, 280, 0, HEIGHT);
+  counterGrad.addColorStop(0, "rgb(161, 112, 72)");
+  counterGrad.addColorStop(1, "rgb(115, 73, 41)");
+  ctx.fillStyle = counterGrad;
+  ctx.fillRect(0, 280, WIDTH, HEIGHT - 280);
+
+  ctx.strokeStyle = "rgba(85, 50, 25, 0.25)";
+  ctx.lineWidth = 2;
+  for (let y = 328; y < HEIGHT; y += 48) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(WIDTH, y);
+    ctx.stroke();
+  }
+
+  drawStringLights(ctx, WIDTH, lightsPhase);
+  drawWallPainting(ctx, 500, 74, 100, 100);
+  drawCat(ctx, CAT_X, CAT_Y, catHappy, catTailOffset);
+
+  const hasCustomer = currentOrder !== null;
+  const isVip = currentOrder ? currentOrder.getCustomer().isVip() : false;
+  const pct = currentOrder ? currentOrder.getCustomer().getPatiencePercentage() : 0;
+  drawCustomer(ctx, 104, 162, hasCustomer, isVip, pct);
+
+  ctx.fillStyle = "rgb(255, 253, 249)";
+  drawRoundRect(ctx, 204, 78, 275, 224, 16);
+  ctx.fill();
+  ctx.strokeStyle = isVip ? "rgb(225, 165, 25)" : "rgb(185, 52, 42)";
+  ctx.lineWidth = isVip ? 3 : 2;
+  ctx.stroke();
+
+  ctx.fillStyle = isVip ? "rgb(175, 110, 10)" : "rgb(185, 38, 42)";
+  ctx.font = "bold 13px sans-serif";
+  ctx.fillText(
+    !hasCustomer ? "NO ACTIVE ORDER" : isVip ? "★ VIP SANTA ORDER (2X PTS) ★" : "CUSTOMER ORDER",
+    218,
+    102
+  );
+
+  if (hasCustomer && orderHidden) {
+    ctx.fillStyle = "rgb(245, 236, 222)";
+    drawRoundRect(ctx, 220, 120, 243, 162, 12);
+    ctx.fill();
+    ctx.fillStyle = "rgb(155, 42, 38)";
+    ctx.font = "bold 16px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("? ORDER HIDDEN ?", 341, 180);
+    ctx.fillStyle = "rgb(38, 28, 24)";
+    ctx.font = "12px sans-serif";
+    ctx.fillText("Ring BELL to peek for 3s", 341, 208);
+    ctx.fillStyle = "rgb(205, 38, 52)";
+    ctx.font = "bold 12px sans-serif";
+    ctx.fillText("Hint Cost: -5 pts", 341, 230);
+    ctx.textAlign = "left";
+  }
+
+  drawCounterBell(ctx, BELL_X, BELL_Y, bellRinging);
+
+  drawPizzaPan(ctx, PIZZA_CENTER_X, PIZZA_CENTER_Y);
+  drawFullPizza(ctx, PIZZA_CENTER_X, PIZZA_CENTER_Y, currentPizza);
+
+  if (screen === "GAME" && hoverPoint && !INGREDIENT_INFO[selectedIngredient].baseLayer) {
+    const dist = Math.hypot(hoverPoint.x - PIZZA_CENTER_X, hoverPoint.y - PIZZA_CENTER_Y);
+    if (dist <= TOPPING_LIMIT_RADIUS) {
+      drawSingleTopping(ctx, selectedIngredient, hoverPoint.x, hoverPoint.y, 0, 0.55);
+    }
+  }
+
+  drawOvenSection(ctx, 836, 76, 384, 510, oven);
+}
+
+requestAnimationFrame(loop);
