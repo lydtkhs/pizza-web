@@ -20,8 +20,8 @@ type ScreenState = "MENU" | "GAME" | "RESULT";
 
 const WIDTH = 1240;
 const HEIGHT = 700;
-const MAX_CUSTOMERS_PER_DAY = 5;
-const DAY_DURATION_SECONDS = 120;
+const MAX_CUSTOMERS_PER_DAY = 3;
+const DAY_DURATION_SECONDS = 90;
 
 const PIZZA_CENTER_X = 410;
 const PIZZA_CENTER_Y = 425;
@@ -293,17 +293,18 @@ function scheduleMidOrderChange(): void {
   if (orderChangeTimer !== null) {
     window.clearTimeout(orderChangeTimer);
   }
-  const delayMs = 10000 + Math.random() * 8000;
+  const delayMs = 4000 + Math.random() * 3000;
   orderChangeTimer = window.setTimeout(() => {
     if (screen !== "GAME" || !currentOrder || orderChangedOnce) return;
     orderChangedOnce = true;
 
-    const newOrder = Order.createRandomOrder(customerCounter);
-    if (!newOrder.getCustomer().isVip()) {
-      currentOrder = newOrder;
-    } else if (lastCustomerWasVip) {
-      return;
+    let newOrder = Order.createRandomOrder(customerCounter);
+    let tries = 0;
+    while (newOrder.getCustomer().isVip() && tries < 5) {
+      newOrder = Order.createRandomOrder(customerCounter);
+      tries++;
     }
+    currentOrder = newOrder;
 
     orderHidden = false;
     playSound("customer_talk.wav");
