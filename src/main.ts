@@ -319,7 +319,11 @@ function scheduleChangeOfMind(order: Order): void {
     const toppings = [...required].filter((i) => !INGREDIENT_INFO[i].baseLayer);
     const candidates = ALL_INGREDIENTS.filter((i) => !INGREDIENT_INFO[i].baseLayer && !required.has(i));
     if (toppings.length === 0 || candidates.length === 0) return;
-    if (order.replaceIngredient(pick(toppings), pick(candidates))) updateHudAndOrder();
+    if (order.replaceIngredient(pick(toppings), pick(candidates))) {
+      orderHidden = false;
+      scheduleOrderHide(5000);
+      updateHudAndOrder();
+    }
   }, 5000 + Math.random() * 3000);
 }
 
@@ -375,7 +379,14 @@ function updateHudAndOrder(): void {
   patienceFill.style.backgroundColor = pct >= 60 ? "#2a9d4e" : pct >= 30 ? "#e07d19" : "#cd2634";
   patienceText.textContent = `Patience: ${pct}%`;
 
-  orderText.textContent = orderHidden ? "" : currentOrder.getOrderSummary();
+  const [body, note] = currentOrder.getOrderSummary().split("NOTE: ");
+  orderText.textContent = orderHidden ? "" : body;
+  if (!orderHidden && note) {
+    const red = document.createElement("span");
+    red.className = "order-note";
+    red.textContent = "NOTE: " + note;
+    orderText.append(red);
+  }
 }
 
 async function autoSaveAndLoadLeaderboard(): Promise<void> {
@@ -485,9 +496,9 @@ document.querySelector("#btn-start")!.addEventListener("click", startNewGame);
 document.querySelector("#btn-how")!.addEventListener("click", () => {
   window.alert(
     "1. Select sauce, cheese, and toppings from the bottom tray.\n" +
-      "2. Left-click on the dough to place ingredients (Right-click to undo).\n" +
-      "3. Click 'Send to Oven ->' and bake until the needle hits the green IDEAL zone (5s - 9s).\n" +
-      "4. Click 'SERVE PIZZA TO CUSTOMER' before it burns!"
+    "2. Left-click on the dough to place ingredients (Right-click to undo).\n" +
+    "3. Click 'Send to Oven ->' and bake until the needle hits the green IDEAL zone (5s - 9s).\n" +
+    "4. Click 'SERVE PIZZA TO CUSTOMER' before it burns!"
   );
 });
 

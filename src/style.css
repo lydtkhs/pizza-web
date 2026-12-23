@@ -371,7 +371,9 @@ body {
 }
 /* Java ekran düzeni */
 #hud-bar { top: 23px; left: 905px; right: auto; width: 419px; height: 109px; padding: 0; background: #2a1b14; border: 3px solid #e68a1e; }
-#hud-player, #hud-day, #hud-customer { display: none; }
+#hud-player, #hud-customer { display: none; }
+#hud-day { position: absolute; top: 118px; left: 145px; width: 130px; text-align: center; background: #2a1b14; color: #fff; border: 2px solid #e68a1e; border-radius: 6px; font-size: 14px; }
+.order-note { color: #d11; font-weight: bold; }
 #hud-score, #hud-time { width: 50%; text-align: center; color: #fff; font-size: 20px; }
 #hud-score { border-right: 2px solid #785846; }
 #hud-score::before, #hud-time::before { display: block; margin-bottom: 20px; font-size: 14px; }
@@ -379,7 +381,7 @@ body {
 #hud-time::before { content: "TIME LEFT"; color: #87d273; }
 #customer-name-tag { top: 45px; left: 23px; width: 180px; text-align: center; }
 #patience-wrap { top: 234px; left: 32px; width: 162px; height: 24px; }
-#order-text { top: 113px; left: 235px; width: 250px; height: 205px; line-height: 18px; }
+#order-text { top: 113px; left: 235px; width: 250px; height: 205px; line-height: 16px; }
 #pizza-actions { top: 555px; bottom: auto; left: 399px; width: 469px; }
 .action-btn { width: 147px; border-radius: 0; }
 #ingredient-tray { top: 598px; bottom: auto; left: 309px; width: 648px; height: 80px; }
