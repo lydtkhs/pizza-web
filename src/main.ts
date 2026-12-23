@@ -310,7 +310,7 @@ function stopPatienceTimer(): void {
 
 function scheduleChangeOfMind(order: Order): void {
   if (orderChangeTimer !== null) window.clearTimeout(orderChangeTimer);
-  if (Math.random() > 0.45) return;
+  if (Math.random() > 0.20) return;
 
   const pick = <T>(list: T[]): T => list[Math.floor(Math.random() * list.length)];
   orderChangeTimer = window.setTimeout(() => {
@@ -324,7 +324,7 @@ function scheduleChangeOfMind(order: Order): void {
       scheduleOrderHide(5000);
       updateHudAndOrder();
     }
-  }, 5000 + Math.random() * 3000);
+  }, 2500 + Math.random() * 1500);
 }
 
 function scheduleOrderHide(delayMs: number): void {
