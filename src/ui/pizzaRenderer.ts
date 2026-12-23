@@ -520,7 +520,7 @@ export function drawOvenSection(
   const mouthW = ovenW - 50;
   const mouthH = ovenH * 0.56;
   const mouthX = ovenX + (ovenW - mouthW) / 2;
-  const mouthY = ovenY + ovenH - mouthH - 18;
+  const mouthY = ovenY + ovenH - mouthH - 40;
   const archCenterX = mouthX + mouthW / 2;
   const archBaseY = mouthY + mouthH * 0.85;
 

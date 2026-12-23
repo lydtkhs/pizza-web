@@ -2,7 +2,7 @@ import "./style.css";
 import { ALL_INGREDIENTS, INGREDIENT_INFO, Ingredient } from "./model/Ingredient";
 import { Order } from "./model/Order";
 import { Oven } from "./model/Oven";
-import { Pizza } from "./model/Pizza";
+import { BAKE_STATUS_LABEL, Pizza } from "./model/Pizza";
 import { ScoreManager } from "./manager/ScoreManager";
 import { type LeaderboardEntry, fetchTopScores, submitScore } from "./manager/LeaderboardService";
 import { drawChristmasTree, drawGiftBox, drawRoundRect, drawStringLights } from "./ui/drawUtils";
@@ -18,18 +18,18 @@ import { drawCat, drawCounterBell, drawCustomer, drawWallPainting } from "./ui/s
 
 type ScreenState = "MENU" | "GAME" | "RESULT";
 
-const WIDTH = 1240;
-const HEIGHT = 700;
-const MAX_CUSTOMERS_PER_DAY = 3;
-const DAY_DURATION_SECONDS = 90;
+const WIDTH = 1340;
+const HEIGHT = 685;
+const MAX_CUSTOMERS_PER_DAY = 5;
+const DAY_DURATION_SECONDS = 120;
 
-const PIZZA_CENTER_X = 410;
-const PIZZA_CENTER_Y = 425;
-const BELL_X = 104;
-const BELL_Y = 298;
+const PIZZA_CENTER_X = 633;
+const PIZZA_CENTER_Y = 368;
+const BELL_X = 113;
+const BELL_Y = 294;
 const BELL_RADIUS = 24;
-const CAT_X = 685;
-const CAT_Y = 225;
+const CAT_X = 114;
+const CAT_Y = 596;
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
 app.innerHTML = `
@@ -67,8 +67,8 @@ app.innerHTML = `
       <span id="hud-player">PLAYER: Chef</span>
       <span id="hud-day">DAY 1 / ${ScoreManager.MAX_DAYS}</span>
       <span id="hud-customer">CUSTOMER 1 / ${MAX_CUSTOMERS_PER_DAY}</span>
-      <span id="hud-score">SCORE: 0</span>
-      <span id="hud-time">TIME: 02:00</span>
+      <span id="hud-score">0 pts</span>
+      <span id="hud-time">02:00</span>
     </div>
 
     <div id="customer-name-tag">Waiting for a customer...</div>
@@ -168,8 +168,7 @@ let catTailOffset = 0;
 let catTailRight = true;
 let bellRinging = false;
 let orderHidden = false;
-let orderChangedOnce = false;
-let lastCustomerWasVip = false;
+let patienceTimer: number | null = null;
 let hoverPoint: { x: number; y: number } | null = null;
 
 let hideTimer: number | null = null;
@@ -192,6 +191,10 @@ function playSound(fileName: string): void {
   });
 }
 
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
 async function renderLeaderboardInto(targetEl: HTMLDivElement): Promise<void> {
   targetEl.textContent = "Loading...";
   const entries: LeaderboardEntry[] = await fetchTopScores(10);
@@ -203,7 +206,7 @@ async function renderLeaderboardInto(targetEl: HTMLDivElement): Promise<void> {
     .map(
       (entry, index) =>
         `<div style="display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px solid rgba(0,0,0,0.08);">
-          <span><strong>#${index + 1}</strong> ${entry.player_name}</span>
+          <span><strong>#${index + 1}</strong> ${escapeHtml(entry.player_name)}</span>
           <span><strong>${entry.score}</strong> pts (${entry.correct_orders}✓ / ${entry.wrong_orders}✗)</span>
         </div>`
     )
@@ -259,7 +262,6 @@ function startNewGame(): void {
 
   scoreManager.reset();
   customerCounter = 0;
-  lastCustomerWasVip = false;
   remainingSeconds = DAY_DURATION_SECONDS;
   shiftFinished = false;
   saveStatus.textContent = "";
@@ -273,56 +275,52 @@ function startNextCustomer(): void {
   currentPizza = new Pizza();
   oven.removePizza();
 
-  let nextOrder = Order.createRandomOrder(customerCounter);
-  let tries = 0;
-  while (lastCustomerWasVip && nextOrder.getCustomer().isVip() && tries < 6) {
-    nextOrder = Order.createRandomOrder(customerCounter);
-    tries++;
-  }
-  currentOrder = nextOrder;
-  lastCustomerWasVip = currentOrder.getCustomer().isVip();
+  currentOrder = Order.createRandomOrder(customerCounter);
 
-  orderChangedOnce = false;
-  if (orderChangeTimer !== null) {
-    window.clearTimeout(orderChangeTimer);
-    orderChangeTimer = null;
-  }
-
-  playSound(lastCustomerWasVip ? "santa_ho.wav" : "customer_talk.wav");
+  playSound(currentOrder.getCustomer().isVip() ? "santa_ho.wav" : "customer_talk.wav");
   orderHidden = false;
   scheduleOrderHide(5000);
-  scheduleMidOrderChange();
+  scheduleChangeOfMind(currentOrder);
+  startPatienceTimer();
   updateOvenButtons();
   updateHudAndOrder();
 }
 
-function scheduleMidOrderChange(): void {
-  if (orderChangeTimer !== null) {
-    window.clearTimeout(orderChangeTimer);
-  }
-  if (!currentOrder || currentOrder.getCustomer().isVip()) return;
-  if (Math.random() > 0.35) return;
-
-  const delayMs = 4000 + Math.random() * 3000;
-  orderChangeTimer = window.setTimeout(() => {
-    if (screen !== "GAME" || !currentOrder || orderChangedOnce) return;
-    if (currentOrder.getCustomer().isVip()) return;
-    orderChangedOnce = true;
-
-    let newOrder = Order.createRandomOrder(customerCounter);
-    let tries = 0;
-    while (newOrder.getCustomer().isVip() && tries < 5) {
-      newOrder = Order.createRandomOrder(customerCounter);
-      tries++;
+function startPatienceTimer(): void {
+  stopPatienceTimer();
+  patienceTimer = window.setInterval(() => {
+    if (screen !== "GAME" || !currentOrder) return;
+    const customer = currentOrder.getCustomer();
+    customer.decreasePatience(1);
+    updateHudAndOrder();
+    if (customer.isPatienceExpired()) {
+      scoreManager.addWrongOrder();
+      currentOrder = null;
+      finishRound(`${customer.getName()} Left! (-20 pts)`);
     }
-    currentOrder = newOrder;
+  }, 1800);
+}
 
-    orderHidden = false;
-    playSound("customer_talk.wav");
-    customerNameTag.textContent = `${currentOrder.getCustomer().getName()} (Changed order!)`;
-    orderText.textContent = currentOrder.getOrderSummary();
-    scheduleOrderHide(5000);
-  }, delayMs);
+function stopPatienceTimer(): void {
+  if (patienceTimer !== null) {
+    window.clearInterval(patienceTimer);
+    patienceTimer = null;
+  }
+}
+
+function scheduleChangeOfMind(order: Order): void {
+  if (orderChangeTimer !== null) window.clearTimeout(orderChangeTimer);
+  if (Math.random() > 0.45) return;
+
+  const pick = <T>(list: T[]): T => list[Math.floor(Math.random() * list.length)];
+  orderChangeTimer = window.setTimeout(() => {
+    if (currentOrder !== order || order.hasChangedMind()) return;
+    const required = order.getRequiredIngredients();
+    const toppings = [...required].filter((i) => !INGREDIENT_INFO[i].baseLayer);
+    const candidates = ALL_INGREDIENTS.filter((i) => !INGREDIENT_INFO[i].baseLayer && !required.has(i));
+    if (toppings.length === 0 || candidates.length === 0) return;
+    if (order.replaceIngredient(pick(toppings), pick(candidates))) updateHudAndOrder();
+  }, 5000 + Math.random() * 3000);
 }
 
 function scheduleOrderHide(delayMs: number): void {
@@ -354,10 +352,11 @@ function updateHudAndOrder(): void {
   hudPlayer.textContent = `PLAYER: ${currentUsername || "Chef"}`;
   hudDay.textContent = `DAY ${scoreManager.getCurrentDay()} / ${ScoreManager.MAX_DAYS}`;
   hudCustomer.textContent = `CUSTOMER ${customerCounter} / ${MAX_CUSTOMERS_PER_DAY}`;
-  hudScore.textContent = `SCORE: ${scoreManager.getScore()}`;
+  hudScore.textContent = `${scoreManager.getScore()} pts`;
   const mins = Math.floor(remainingSeconds / 60);
   const secs = Math.floor(remainingSeconds % 60);
-  hudTime.textContent = `TIME: ${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  hudTime.textContent = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  hudTime.style.color = remainingSeconds <= 20 ? "#ff6961" : "";
 
   if (!currentOrder) {
     customerNameTag.textContent = "Waiting for a customer...";
@@ -369,9 +368,7 @@ function updateHudAndOrder(): void {
 
   const customer = currentOrder.getCustomer();
   const pct = customer.getPatiencePercentage();
-  customerNameTag.textContent = orderChangedOnce
-    ? `${customer.getName()} (Changed order!)`
-    : customer.getName();
+  customerNameTag.textContent = customer.getName();
   customerNameTag.style.color = customer.isVip() ? "#b9730a" : "#9b2020";
 
   patienceFill.style.width = `${pct}%`;
@@ -395,7 +392,11 @@ async function autoSaveAndLoadLeaderboard(): Promise<void> {
   await renderLeaderboardInto(leaderboardList);
 }
 
-function finishRound(title: string): void {
+function finishRound(title: string, timeUp = false): void {
+  stopPatienceTimer();
+  oven.removePizza();
+  currentPizza = new Pizza();
+  updateOvenButtons();
   if (hideTimer !== null) {
     window.clearTimeout(hideTimer);
     hideTimer = null;
@@ -417,8 +418,8 @@ function finishRound(title: string): void {
     resultRank.textContent = "★ Kitchen Trainee ★";
   }
 
-  if (customerCounter >= MAX_CUSTOMERS_PER_DAY) {
-    if (!scoreManager.isAllDaysCompleted()) {
+  if (timeUp || customerCounter >= MAX_CUSTOMERS_PER_DAY) {
+    if (!timeUp && !scoreManager.isAllDaysCompleted()) {
       shiftFinished = false;
       const completedDay = scoreManager.getCurrentDay();
       scoreManager.advanceDay();
@@ -430,7 +431,9 @@ function finishRound(title: string): void {
       leaderboardSection.classList.add("hidden");
     } else {
       shiftFinished = true;
-      resultTitle.textContent = "3-Day Shift Complete!";
+      resultTitle.textContent = timeUp
+        ? "New Year Shift Complete!"
+        : `${ScoreManager.MAX_DAYS}-Day Shift Complete!`;
       btnResultNext.textContent = "Play Again";
       resultReport.textContent = scoreManager.getFiveDayReportText();
       resultReport.classList.remove("hidden");
@@ -448,6 +451,7 @@ function finishRound(title: string): void {
 }
 
 function feedCat(): void {
+  if (currentPizza.getIngredients().size === 0) return;
   catHappy = true;
   if (catHappyTimer !== null) {
     window.clearTimeout(catHappyTimer);
@@ -506,6 +510,8 @@ document.querySelector("#btn-send-oven")!.addEventListener("click", () => {
   if (oven.insertPizza(currentPizza)) {
     currentPizza = new Pizza();
     updateOvenButtons();
+  } else {
+    window.alert("Oven is full! Serve the current pizza first.");
   }
 });
 
@@ -533,7 +539,9 @@ btnServe.addEventListener("click", () => {
     customer.isVip()
   );
   currentOrder = null;
-  finishRound(ok ? "Great Job! Order Correct!" : "Oops! Wrong Order!");
+  const bake = BAKE_STATUS_LABEL[baked!.getBakeStatus()];
+  const vip = ok && customer.isVip() ? " ★ SANTA VIP 2X BONUS! ★" : "";
+  finishRound(ok ? `Great Job! Order Matched! (${bake})${vip}` : `Wrong Recipe or Bake! (${bake})`);
 });
 
 btnResultNext.addEventListener("click", () => {
@@ -574,7 +582,7 @@ canvas.addEventListener("pointerdown", (e) => {
     return;
   }
 
-  if (Math.hypot(pt.x - CAT_X, pt.y - CAT_Y) <= 55) {
+  if (Math.hypot(pt.x - CAT_X, pt.y - (CAT_Y - 20)) <= 60) {
     feedCat();
     return;
   }
@@ -599,21 +607,16 @@ window.setInterval(() => {
 
 window.setInterval(() => {
   if (screen !== "GAME" || !currentOrder) return;
-  remainingSeconds = Math.max(0, remainingSeconds - 1);
-  currentOrder.getCustomer().decreasePatience(1);
-  updateHudAndOrder();
-
-  if (currentOrder.getCustomer().isPatienceExpired() || remainingSeconds <= 0) {
-    scoreManager.addMissedOrder();
-    scoreManager.recordOrder(
-      currentOrder.getPizzaName(),
-      false,
-      0,
-      currentOrder.getCustomer().isVip()
-    );
-    currentOrder = null;
-    finishRound("Customer Left! Time's Up!");
+  if (remainingSeconds > 0) {
+    remainingSeconds--;
+    updateHudAndOrder();
+    return;
   }
+  scoreManager.addWrongOrder();
+  currentOrder = null;
+  stopPatienceTimer();
+  window.alert("Time is up! Let's check your final score.");
+  finishRound("", true);
 }, 1000);
 
 let lastTime = performance.now();
@@ -636,6 +639,52 @@ function loop(now: number): void {
   render();
   requestAnimationFrame(loop);
 }
+
+function drawKitchen(): void {
+  ctx.fillStyle = "rgb(245, 236, 220)";
+  ctx.fillRect(0, 0, WIDTH, 395);
+  ctx.strokeStyle = "rgb(228, 215, 194)";
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  for (let x = 0; x < WIDTH; x += 68) { ctx.moveTo(x, 0); ctx.lineTo(x, 395); }
+  for (let y = 0; y < 395; y += 68) { ctx.moveTo(0, y); ctx.lineTo(WIDTH, y); }
+  ctx.stroke();
+
+  ctx.fillStyle = "rgb(45, 95, 55)";
+  ctx.fillRect(18, 13, WIDTH - 36, 2.5);
+  const bulbs = ["#dc3545", "#ffc107", "#28a745", "#17a2b8"];
+  for (let x = 48; x < WIDTH - 30; x += 68) {
+    ctx.fillStyle = bulbs[Math.floor(x / 68) % bulbs.length];
+    ctx.beginPath();
+    ctx.ellipse(x, 20, 5, 6.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.fillStyle = "rgb(110, 68, 36)";
+  ctx.fillRect(0, 395, WIDTH, 16);
+  ctx.fillStyle = "rgb(142, 92, 52)";
+  ctx.fillRect(0, 411, WIDTH, HEIGHT - 411);
+  ctx.fillStyle = "rgb(118, 74, 42)";
+  for (let y = 451; y < HEIGHT; y += 44) ctx.fillRect(0, y, WIDTH, 2);
+}
+
+function drawSelectedBox(): void {
+  ctx.fillStyle = "rgba(62, 45, 35, 0.82)";
+  drawRoundRect(ctx, 565, 190, 293, 44, 8);
+  ctx.fill();
+  ctx.fillStyle = "#fff";
+  ctx.font = "bold 15px sans-serif";
+  ctx.fillText(`Selected: ${INGREDIENT_INFO[selectedIngredient].displayName}`, 579, 209);
+  ctx.font = "11px sans-serif";
+  ctx.fillText("Left-click to add  |  Right-click to undo", 579, 226);
+}
+
+function fitToWindow(): void {
+  const scale = Math.min(window.innerWidth / WIDTH, window.innerHeight / HEIGHT);
+  app.style.transform = `translate(-50%, -50%) scale(${scale})`;
+}
+window.addEventListener("resize", fitToWindow);
+fitToWindow();
 
 function render(): void {
   ctx.clearRect(0, 0, WIDTH, HEIGHT);
@@ -666,67 +715,56 @@ function render(): void {
     return;
   }
 
-  ctx.fillStyle = "rgb(248, 242, 232)";
-  ctx.fillRect(0, 0, WIDTH, 280);
-
-  const counterGrad = ctx.createLinearGradient(0, 280, 0, HEIGHT);
-  counterGrad.addColorStop(0, "rgb(161, 112, 72)");
-  counterGrad.addColorStop(1, "rgb(115, 73, 41)");
-  ctx.fillStyle = counterGrad;
-  ctx.fillRect(0, 280, WIDTH, HEIGHT - 280);
-
-  ctx.strokeStyle = "rgba(85, 50, 25, 0.25)";
-  ctx.lineWidth = 2;
-  for (let y = 328; y < HEIGHT; y += 48) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(WIDTH, y);
-    ctx.stroke();
-  }
-
-  drawStringLights(ctx, WIDTH, lightsPhase);
-  drawWallPainting(ctx, 500, 74, 100, 100);
+  drawKitchen();
+  drawWallPainting(ctx, 515, 74, 100, 100);
   drawCat(ctx, CAT_X, CAT_Y, catHappy, catTailOffset);
 
   const hasCustomer = currentOrder !== null;
   const isVip = currentOrder ? currentOrder.getCustomer().isVip() : false;
   const pct = currentOrder ? currentOrder.getCustomer().getPatiencePercentage() : 0;
-  drawCustomer(ctx, 104, 162, hasCustomer, isVip, pct);
+  drawCustomer(ctx, 113, 154, hasCustomer, isVip, pct);
 
   ctx.fillStyle = "rgb(255, 253, 249)";
-  drawRoundRect(ctx, 204, 78, 275, 224, 16);
-  ctx.fill();
   ctx.strokeStyle = isVip ? "rgb(225, 165, 25)" : "rgb(185, 52, 42)";
-  ctx.lineWidth = isVip ? 3 : 2;
+  ctx.lineWidth = 3;
+  drawRoundRect(ctx, 214, 74, 280, 252, 10);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(215, 127);
+  ctx.lineTo(200, 137);
+  ctx.lineTo(215, 147);
+  ctx.fill();
   ctx.stroke();
 
   ctx.fillStyle = isVip ? "rgb(175, 110, 10)" : "rgb(185, 38, 42)";
   ctx.font = "bold 13px sans-serif";
   ctx.fillText(
     !hasCustomer ? "NO ACTIVE ORDER" : isVip ? "★ VIP SANTA ORDER (2X PTS) ★" : "CUSTOMER ORDER",
-    218,
-    102
+    229,
+    99
   );
 
   if (hasCustomer && orderHidden) {
     ctx.fillStyle = "rgb(245, 236, 222)";
-    drawRoundRect(ctx, 220, 120, 243, 162, 12);
+    drawRoundRect(ctx, 232, 120, 244, 190, 12);
     ctx.fill();
     ctx.fillStyle = "rgb(155, 42, 38)";
     ctx.font = "bold 16px sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("? ORDER HIDDEN ?", 341, 180);
+    ctx.fillText("? ORDER HIDDEN ?", 354, 190);
     ctx.fillStyle = "rgb(38, 28, 24)";
     ctx.font = "12px sans-serif";
-    ctx.fillText("Ring BELL to peek for 3s", 341, 208);
+    ctx.fillText("Ring BELL to peek for 3s", 354, 218);
     ctx.fillStyle = "rgb(205, 38, 52)";
     ctx.font = "bold 12px sans-serif";
-    ctx.fillText("Hint Cost: -5 pts", 341, 230);
+    ctx.fillText("Hint Cost: -5 pts", 354, 240);
     ctx.textAlign = "left";
   }
 
   drawCounterBell(ctx, BELL_X, BELL_Y, bellRinging);
 
+  drawSelectedBox();
   drawPizzaPan(ctx, PIZZA_CENTER_X, PIZZA_CENTER_Y);
   drawFullPizza(ctx, PIZZA_CENTER_X, PIZZA_CENTER_Y, currentPizza);
 
@@ -737,7 +775,7 @@ function render(): void {
     }
   }
 
-  drawOvenSection(ctx, 836, 76, 384, 510, oven);
+  drawOvenSection(ctx, 988, 253, 216, 306, oven);
 }
 
 requestAnimationFrame(loop);

@@ -93,7 +93,7 @@ export function drawCat(
     ctx.font = "bold 12px sans-serif";
     ctx.fillText("Meow! Yummy!", cx, cy - 88);
   } else {
-    ctx.fillStyle = "rgb(120, 65, 30)";
+    ctx.fillStyle = "rgb(245, 236, 220)";
     ctx.font = "bold 11px sans-serif";
     ctx.fillText("Feed Me!", cx, cy - 82);
   }
