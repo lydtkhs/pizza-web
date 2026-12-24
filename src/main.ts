@@ -69,6 +69,7 @@ app.innerHTML = `
       <span id="hud-customer">CUSTOMER 1 / ${MAX_CUSTOMERS_PER_DAY}</span>
       <span id="hud-score">0 pts</span>
       <span id="hud-time">02:00</span>
+      <button id="btn-pause" class="interactive" style="margin-left: 10px; padding: 4px 12px; border-radius: 6px; border: none; background: #e68a1e; color: #fff; font-weight: bold; font-size: 13px; cursor: pointer;">PAUSE</button>
     </div>
 
     <div id="customer-name-tag">Waiting for a customer...</div>
@@ -129,6 +130,7 @@ const hudDay = document.querySelector<HTMLSpanElement>("#hud-day")!;
 const hudCustomer = document.querySelector<HTMLSpanElement>("#hud-customer")!;
 const hudScore = document.querySelector<HTMLSpanElement>("#hud-score")!;
 const hudTime = document.querySelector<HTMLSpanElement>("#hud-time")!;
+const btnPause = document.querySelector<HTMLButtonElement>("#btn-pause")!;
 const customerNameTag = document.querySelector<HTMLDivElement>("#customer-name-tag")!;
 const patienceFill = document.querySelector<HTMLDivElement>("#patience-fill")!;
 const patienceText = document.querySelector<HTMLDivElement>("#patience-text")!;
@@ -162,6 +164,7 @@ let screen: ScreenState = "MENU";
 let customerCounter = 0;
 let remainingSeconds = DAY_DURATION_SECONDS;
 let shiftFinished = false;
+let isPaused = false;
 let lightsPhase = false;
 let catHappy = false;
 let catTailOffset = 0;
@@ -264,11 +267,37 @@ function startNewGame(): void {
   customerCounter = 0;
   remainingSeconds = DAY_DURATION_SECONDS;
   shiftFinished = false;
+  isPaused = false;
+  btnPause.textContent = "PAUSE";
+  btnPause.style.backgroundColor = "#e68a1e";
   saveStatus.textContent = "";
   oven.removePizza();
   startNextCustomer();
   setScreen("GAME");
 }
+
+function togglePause(): void {
+  if (screen !== "GAME" || !currentOrder || shiftFinished) return;
+  isPaused = !isPaused;
+
+  if (isPaused) {
+    if (hideTimer !== null) {
+      window.clearTimeout(hideTimer);
+      hideTimer = null;
+    }
+    btnPause.textContent = "RESUME";
+    btnPause.style.backgroundColor = "#2a9d4e";
+    window.alert("Game Paused!\nClick OK or press RESUME to continue.");
+  } else {
+    if (currentOrder && !orderHidden) {
+      scheduleOrderHide(5000);
+    }
+    btnPause.textContent = "PAUSE";
+    btnPause.style.backgroundColor = "#e68a1e";
+  }
+}
+
+btnPause.addEventListener("click", togglePause);
 
 function startNextCustomer(): void {
   customerCounter++;
@@ -289,7 +318,7 @@ function startNextCustomer(): void {
 function startPatienceTimer(): void {
   stopPatienceTimer();
   patienceTimer = window.setInterval(() => {
-    if (screen !== "GAME" || !currentOrder) return;
+    if (screen !== "GAME" || !currentOrder || isPaused) return;
     const customer = currentOrder.getCustomer();
     customer.decreasePatience(1);
     updateHudAndOrder();
@@ -323,7 +352,7 @@ function scheduleChangeOfMind(order: Order): void {
       orderHidden = false;
       scheduleOrderHide(5000);
       updateHudAndOrder();
-    }                                             
+    }
   }, 2500 + Math.random() * 1500);
 }
 
@@ -484,7 +513,7 @@ function ringBell(): void {
     bellRinging = false;
   }, 550);
 
-  if (currentOrder && orderHidden) {
+  if (!isPaused && currentOrder && orderHidden) {
     orderHidden = false;
     scoreManager.applyPeekPenalty();
     updateHudAndOrder();
@@ -574,6 +603,7 @@ function getCanvasCoords(e: PointerEvent): { x: number; y: number } {
 
 canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 canvas.addEventListener("pointermove", (e) => {
+  if (screen !== "GAME" || isPaused) return;
   hoverPoint = getCanvasCoords(e);
 });
 canvas.addEventListener("pointerleave", () => {
@@ -617,7 +647,7 @@ window.setInterval(() => {
 }, 500);
 
 window.setInterval(() => {
-  if (screen !== "GAME" || !currentOrder) return;
+  if (screen !== "GAME" || !currentOrder || isPaused) return;
   if (remainingSeconds > 0) {
     remainingSeconds--;
     updateHudAndOrder();
@@ -635,7 +665,7 @@ function loop(now: number): void {
   const dt = Math.min(0.1, (now - lastTime) / 1000);
   lastTime = now;
 
-  if (screen === "GAME" && oven.hasPizza() && oven.isBaking()) {
+  if (screen === "GAME" && !isPaused && oven.hasPizza() && oven.isBaking()) {
     oven.update(dt);
   }
 
