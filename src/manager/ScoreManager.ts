@@ -12,7 +12,7 @@ export class ScoreManager {
   private static readonly STREAK_BONUS_PER_STEP = 15;
   private static readonly PATIENCE_BONUS_DIVISOR = 4;
   private static readonly PEEK_HINT_PENALTY = 5;
-  public static readonly MAX_DAYS = 5;
+  public static readonly MAX_DAYS = 3;
 
   private score: number = 0;
   private correctCount: number = 0;

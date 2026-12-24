@@ -20,7 +20,7 @@ type ScreenState = "MENU" | "GAME" | "RESULT";
 
 const WIDTH = 1340;
 const HEIGHT = 685;
-const MAX_CUSTOMERS_PER_DAY = 5;
+const MAX_CUSTOMERS_PER_DAY = 3;
 const DAY_DURATION_SECONDS = 120;
 
 const PIZZA_CENTER_X = 633;
@@ -323,7 +323,7 @@ function scheduleChangeOfMind(order: Order): void {
       orderHidden = false;
       scheduleOrderHide(5000);
       updateHudAndOrder();
-    }
+    }                                             
   }, 2500 + Math.random() * 1500);
 }
 
