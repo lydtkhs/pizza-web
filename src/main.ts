@@ -287,7 +287,6 @@ function togglePause(): void {
     }
     btnPause.textContent = "RESUME";
     btnPause.style.backgroundColor = "#2a9d4e";
-    window.alert("Game Paused!\nClick OK or press RESUME to continue.");
   } else {
     if (currentOrder && !orderHidden) {
       scheduleOrderHide(5000);
