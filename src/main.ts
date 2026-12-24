@@ -280,6 +280,10 @@ function togglePause(): void {
   if (screen !== "GAME" || !currentOrder || shiftFinished) return;
   isPaused = !isPaused;
 
+  const ingredientTrayEl = document.querySelector<HTMLDivElement>("#ingredient-tray")!;
+  const pizzaActionsEl = document.querySelector<HTMLDivElement>("#pizza-actions")!;
+  const ovenActionsEl = document.querySelector<HTMLDivElement>("#oven-actions")!;
+
   if (isPaused) {
     if (hideTimer !== null) {
       window.clearTimeout(hideTimer);
@@ -287,12 +291,26 @@ function togglePause(): void {
     }
     btnPause.textContent = "RESUME";
     btnPause.style.backgroundColor = "#2a9d4e";
+
+    ingredientTrayEl.style.pointerEvents = "none";
+    pizzaActionsEl.style.pointerEvents = "none";
+    ovenActionsEl.style.pointerEvents = "none";
+    ingredientTrayEl.style.opacity = "0.5";
+    pizzaActionsEl.style.opacity = "0.5";
+    ovenActionsEl.style.opacity = "0.5";
   } else {
     if (currentOrder && !orderHidden) {
       scheduleOrderHide(5000);
     }
     btnPause.textContent = "PAUSE";
     btnPause.style.backgroundColor = "#e68a1e";
+
+    ingredientTrayEl.style.pointerEvents = "auto";
+    pizzaActionsEl.style.pointerEvents = "auto";
+    ovenActionsEl.style.pointerEvents = "auto";
+    ingredientTrayEl.style.opacity = "1";
+    pizzaActionsEl.style.opacity = "1";
+    ovenActionsEl.style.opacity = "1";
   }
 }
 
@@ -540,12 +558,17 @@ document.querySelector("#btn-close-menu-lb")!.addEventListener("click", () => {
 });
 
 document.querySelector("#btn-undo")!.addEventListener("click", () => {
+  if (isPaused) return;
   currentPizza.removeLastIngredient();
 });
 
-document.querySelector("#btn-feed-cat")!.addEventListener("click", feedCat);
+document.querySelector("#btn-feed-cat")!.addEventListener("click", () => {
+  if (isPaused) return;
+  feedCat();
+});
 
 document.querySelector("#btn-send-oven")!.addEventListener("click", () => {
+  if (isPaused) return;
   if (oven.insertPizza(currentPizza)) {
     currentPizza = new Pizza();
     updateOvenButtons();
@@ -555,13 +578,13 @@ document.querySelector("#btn-send-oven")!.addEventListener("click", () => {
 });
 
 btnToggleBake.addEventListener("click", () => {
-  if (!oven.hasPizza()) return;
+  if (isPaused || !oven.hasPizza()) return;
   oven.setBaking(!oven.isBaking());
   updateOvenButtons();
 });
 
 btnServe.addEventListener("click", () => {
-  if (!oven.hasPizza() || !currentOrder) return;
+  if (isPaused || !oven.hasPizza() || !currentOrder) return;
   const baked = oven.removePizza();
   updateOvenButtons();
   const ok = currentOrder.isOrderCorrect(baked);
@@ -609,7 +632,7 @@ canvas.addEventListener("pointerleave", () => {
   hoverPoint = null;
 });
 canvas.addEventListener("pointerdown", (e) => {
-  if (screen !== "GAME") return;
+  if (screen !== "GAME" || isPaused) return;
   const pt = getCanvasCoords(e);
 
   if (e.button === 2) {
