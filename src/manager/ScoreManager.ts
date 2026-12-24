@@ -113,7 +113,7 @@ export class ScoreManager {
 
   public getFiveDayReportText(): string {
     const lines: string[] = [
-      "=== 5-DAY SHIFT SUMMARY ===",
+      "=== 3-DAY SHIFT SUMMARY ===",
       `Total Score: ${this.score} pts`,
       `Correct Orders: ${this.correctCount}`,
       `Wrong / Missed Orders: ${this.wrongCount}`,
